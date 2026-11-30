@@ -30,7 +30,8 @@ When any of those change, change both copies. During v0/v1 the live copies are o
   `--extra=full --group=nosetest` on `PYTHON_VERSION`, the nose `collections.Callable`
   patch, `test_data_dir` set from `$YT_TEST_DATA_DIR`, `tests/nose_runner.py` with
   `NUM_WORKERS` sized to the flavor. Uploads the per-group xunit XML and posts a commit status
-  `answer-tests` on the SHA so the result appears in the PR's checks.
+  `answer-tests` on the SHA so the result appears in the PR's checks. The status is skipped
+  when `repo_overlay` names another repo (see "Overlaying the harness").
 
 Dispatch inputs:
 
@@ -41,6 +42,7 @@ Dispatch inputs:
 | `groups` | comma-separated `tests/tests.yaml` answer-test keys to run; blank = everything, `none` = no answer groups |
 | `unittests` | boolean, default on. Runs the `other_tests` jobs (unittests and cookbook) together. Untick for answer groups only. Naming groups now also runs them unless unticked; `groups=none` with this unticked fails in the `resolve` job. |
 | `store_missing` | boolean, default off. On: a group with no answer store keeps the answers this run generates, and they are the baseline from then on. Off: such a group fails (its generated store is discarded). Either way a group with no store whose datasets are missing is skipped, not failed (the runner sets yt's `strict_requires` so missing data cannot produce an empty store). A group that has a store and is missing a dataset fails its compare pass. |
+| `repo_overlay` | `owner/name` whose code is tested; blank = this repo, no overlay. Setting it (even to this repo) overlays the harness, see below. Another repo is "foreign": it needs `pr` or `ref`, `store_missing` is refused in `resolve`, and no commit status is posted. |
 
 The workflow does not know where the data lives. `YT_TEST_DATA_DIR` and the `PATH` entry for
 `uv` are exported into the runner's environment by `boot-runner.sh` on the worker, from
@@ -50,6 +52,32 @@ The workflow does not know where the data lives. `YT_TEST_DATA_DIR` and the `PAT
 `PYTHON_VERSION` is a job-level env in the workflow. It drives `UV_PYTHON` for the install and
 the path of the nose patch. Answer stores on the worker are prefixed `py310_`, so bumping it
 means regenerating them (`docs/operations.md`, "Change the Python version the suite runs on").
+
+### Overlaying the harness
+
+With `repo_overlay` set, the job checks out the code from that repo at the resolved SHA, then
+replaces `tests/nose_runner.py` and `tests/ci_install.sh` with the versions on the branch the
+workflow was dispatched from (fetched with `gh api` at `github.sha`), before the install step.
+Everything else, including `tests/tests.yaml`, the test modules and `pyproject.toml`, comes
+from the tested SHA. The job summary records `repo@sha` and, when overlaid, where the harness
+came from: a fork run with the overlay posts an ordinary commit status, so the summary is the
+only record that the harness was swapped.
+
+| `repo_overlay` | code tested | overlay | stores / status |
+|---|---|---|---|
+| blank | this repo | no | allowed / posted |
+| this repo's `owner/name` | this repo | yes | allowed / posted |
+| any other `owner/name` | that repo | yes | refused / skipped |
+
+```
+gh workflow run answer-tests --ref yt-jetstream-answer-test -f repo_overlay=chrishavlin/yt -f ref=<old-branch>
+gh workflow run answer-tests --ref yt-jetstream-answer-test -f repo_overlay=yt-project/yt -f ref=main
+gh workflow run answer-tests --ref yt-jetstream-answer-test -f repo_overlay=yt-project/yt -f pr=NNNN
+```
+
+A PR from a third-party fork checks out from the base repo: GitHub keeps PR heads fetchable
+there (`refs/pull/N/head`). The overlay also hides upstream changes to `nose_runner.py` and
+`ci_install.sh`, so a PR that edits them is tested with this branch's copies.
 
 ## Changes to the two yt files
 
