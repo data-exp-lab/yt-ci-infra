@@ -79,6 +79,59 @@ A PR from a third-party fork checks out from the base repo: GitHub keeps PR head
 there (`refs/pull/N/head`). The overlay also hides upstream changes to `nose_runner.py` and
 `ci_install.sh`, so a PR that edits them is tested with this branch's copies.
 
+#### Testing a contributor's branch
+
+The workflow lives on the fork; a contributor's branch lives on their own fork. Both cases
+below are foreign runs. Dispatch from the fork's Actions tab (answer-tests, Run workflow, "Use
+workflow from" `yt-jetstream-answer-test`) or with `gh`.
+
+**The contributor has a PR on yt-project/yt** (preferred): set `repo_overlay=yt-project/yt` and
+`pr` to the PR number, leave `ref` blank. `resolve` pins the PR's current head SHA and checkout
+fetches it from yt-project/yt via `refs/pull/N/head`, so the contributor's fork does not matter.
+
+| field | value |
+|---|---|
+| `pr` | `5123` |
+| `ref` | blank |
+| `groups` | `local_art_004` (blank = all) |
+| `store_missing` | unchecked |
+| `repo_overlay` | `yt-project/yt` |
+
+```
+gh workflow run answer-tests -R chrishavlin/yt --ref yt-jetstream-answer-test \
+  -f repo_overlay=yt-project/yt -f pr=5123 -f groups=local_art_004
+```
+
+**No PR yet**: point at their fork and branch directly.
+
+| field | value |
+|---|---|
+| `pr` | blank |
+| `ref` | `fix-amrvac-units` (branch or SHA) |
+| `groups` | `amrvac` |
+| `store_missing` | unchecked |
+| `repo_overlay` | `someuser/yt` |
+
+```
+gh workflow run answer-tests -R chrishavlin/yt --ref yt-jetstream-answer-test \
+  -f repo_overlay=someuser/yt -f ref=fix-amrvac-units -f groups=amrvac
+```
+
+Reading the result:
+
+- `store_missing` must stay unchecked; `resolve` fails the run if it is set. A group the branch
+  bumps in `tests/tests.yaml` has no store and fails; that is expected.
+- No commit status is posted, so nothing shows on the contributor's commit. The result is the
+  run page, its job summary (`someuser/yt@<sha>` plus the overlaid harness SHA) and the
+  `answer-tests-xunit-upstream-<sha>` artifact.
+- Dispatch `repo_overlay=yt-project/yt ref=main` with the same `groups` first. A group red on
+  main is baseline drift, not the contributor's change.
+- The SHA is pinned at dispatch; if the contributor pushes again, dispatch again.
+- The harness is the fork's (`nose_runner.py`, `ci_install.sh`); their `tests/tests.yaml`, test
+  modules and `pyproject.toml` are used as-is.
+- The default `github.token` can only read public repos outside the fork, so a private
+  contributor fork fails in `resolve` or at checkout.
+
 ## Changes to the two yt files
 
 **`tests/nose_runner.py`** gets an argument parser and a real exit code; the job list is
