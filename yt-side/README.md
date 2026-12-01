@@ -38,7 +38,8 @@ Dispatch inputs:
 |-------|---------|
 | `pr` | PR number; tests its current head SHA |
 | `ref` | any ref or SHA (for bisecting, tags, the last-known-good commit); ignored if `pr` is set |
-| `groups` | comma-separated `tests/tests.yaml` answer-test keys to run; blank = everything |
+| `groups` | comma-separated `tests/tests.yaml` answer-test keys to run; blank = everything, `none` = no answer groups |
+| `unittests` | boolean, default on. Runs the `other_tests` jobs (unittests and cookbook) together. Untick for answer groups only. Naming groups now also runs them unless unticked; `groups=none` with this unticked fails in the `resolve` job. |
 | `store_missing` | boolean, default off. On: a group with no answer store keeps the answers this run generates, and they are the baseline from then on. Off: such a group fails (its generated store is discarded). Either way a group with no store whose datasets are missing is skipped, not failed (the runner sets yt's `strict_requires` so missing data cannot produce an empty store). A group that has a store and is missing a dataset fails its compare pass. |
 
 The workflow does not know where the data lives. `YT_TEST_DATA_DIR` and the `PATH` entry for
@@ -57,8 +58,8 @@ otherwise built exactly as before.
 
 | flag | env fallback | effect |
 |------|--------------|--------|
-| `--groups a,b` | `YT_TEST_GROUPS` | run only those `answer_tests` keys; unknown keys exit nonzero before anything runs |
-| `--unittests` / `--no-unittests` | | run `other_tests` (the unittests job). Default: yes, unless `--groups` is given |
+| `--groups a,b` | `YT_TEST_GROUPS` | run only those `answer_tests` keys; unknown keys exit nonzero before anything runs. `none` (alone) runs no answer groups |
+| `--unittests` / `--no-unittests` | `YT_UNITTESTS` | run the `other_tests` jobs (unittests and cookbook) together. Default: yes, unless real groups are named with `--groups` |
 | `--store-missing` / `--no-store-missing` | `YT_STORE_MISSING` | keep the stores generated for groups that have none (default off: those groups fail). `docs/operations.md`, "Answer stores" |
 | `--num-workers N` | `NUM_WORKERS` | parallel nose processes (default 6) |
 
@@ -68,7 +69,7 @@ still excludes every answer test from the full file, not just the selected group
 step fails without parsing xunit XML. (Upstream always exits 0.) Groups whose datasets are
 missing are listed as skipped. In a full run they do not affect the exit code; when `--groups`
 names them, the run fails, so a new group dispatched by name before its data is seeded is red
-rather than a quiet skip.
+rather than a quiet skip. With `--groups none --no-unittests` there is nothing to run and the script exits 1 before starting any worker.
 
 The install step passes `--reinstall-package yt`. yt's editable install compiles its Cython
 extensions in place in the source tree; on a self-hosted runner the work directory persists

@@ -392,7 +392,7 @@ export NUM_WORKERS=$(( $(nproc) > 2 ? $(nproc) - 2 : 1 ))
 uv run --no-sync python tests/nose_runner.py --no-unittests --store-missing 2>&1 | tee ~/baseline-$(date +%F).log
 ```
 This is the workflow's job, step for step, minus the xunit upload and commit status.
-`--no-unittests` skips the `other_tests` job, which writes no stores; drop the flag to also get
+`--no-unittests` skips the `other_tests` jobs (unittests and cookbook), which writes no stores; drop the flag to also get
 a unittest result for the ref. Every group runs twice (store, then compare), so expect the run
 to take about twice as long as a normal compare run. Detach with `Ctrl-b` then `d`.
 
