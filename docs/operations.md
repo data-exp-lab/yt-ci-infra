@@ -458,6 +458,57 @@ sudo mount -o remount,ro /mnt/yt-data
 
 `verify` does not know about it; check `ls /mnt/yt-data/DD0010` by hand.
 
+**amrvac old names are copies.** The yt amrvac tests (the `local_amrvac_009` group, the
+units-override unittests, one plot-modifications and one plotwindow unittest) load the
+pre-2021 layout `amrvac/bw_2d0000.dat` and friends. Those tarballs (`amrvac_*.tar.gz`) are no
+longer on the server: website PR 97 replaced them with nine per-run tarballs that unpack to
+`<stem>/output0001.dat` (`mhd_jet/Jet0003.dat`), and the tests were never updated. The
+per-run tarballs are in the list and hold the same files byte for byte, so the old names are
+plain copies of them on the volume (about 48 MB), made by hand on 2026-12-01:
+
+| old name (what the tests load) | copy of |
+|---|---|
+| `amrvac/bw_2d0000.dat` | `bw_spherical_2d/output0001.dat` |
+| `amrvac/bw_3d0000.dat` | `bw_cartesian_3d/output0001.dat` |
+| `amrvac/bw_polar_2D0000.dat` | `bw_polar_2d/output0001.dat` |
+| `amrvac/bw_cylindrical_3D0000.dat` | `bw_cylindrical_3d/output0001.dat` |
+| `amrvac/kh_2d0000.dat` | `kh2d/output0001.dat` |
+| `amrvac/kh_3D0000.dat` | `kh3d/output0001.dat` |
+| `amrvac/R_1d0005.dat` | `riemann1d/output0001.dat` |
+| `amrvac/Jet0003.dat` | `mhd_jet/Jet0003.dat` |
+| `amrvac/Richtmyer_Meshkov_dust_2D/RM2D_dust_Kwok0000.dat` | `rmi_dust_2d/output0001.dat` |
+
+```
+cd /mnt/yt-data
+sudo mount -o remount,rw /mnt/yt-data
+sudo mkdir -p amrvac/Richtmyer_Meshkov_dust_2D
+sudo cp -p bw_spherical_2d/output0001.dat    amrvac/bw_2d0000.dat
+sudo cp -p bw_cartesian_3d/output0001.dat    amrvac/bw_3d0000.dat
+sudo cp -p bw_polar_2d/output0001.dat        amrvac/bw_polar_2D0000.dat
+sudo cp -p bw_cylindrical_3d/output0001.dat  amrvac/bw_cylindrical_3D0000.dat
+sudo cp -p kh2d/output0001.dat               amrvac/kh_2d0000.dat
+sudo cp -p kh3d/output0001.dat               amrvac/kh_3D0000.dat
+sudo cp -p riemann1d/output0001.dat          amrvac/R_1d0005.dat
+sudo cp -p mhd_jet/Jet0003.dat               amrvac/Jet0003.dat
+sudo cp -p rmi_dust_2d/output0001.dat        amrvac/Richtmyer_Meshkov_dust_2D/RM2D_dust_Kwok0000.dat
+sudo chmod -R a+rX amrvac
+sudo mount -o remount,ro /mnt/yt-data
+```
+
+Do not use symlinks for this. `yt.load` resolves symlinks (`Path(fn).resolve()` in
+`yt/sample_data/api.py`), so `ds.basename` becomes the target's name. Eight of the nine are
+`output0001.dat`, and answer-test keys are built from the basename, so the eight datasets store
+under the same keys and each compares against another's answers (this happened on the first
+2026-12-01 store: 347 of 559 failed). Copies and hard links keep the old name. To check, as
+runner from the baseline clone: `uv run --no-sync python -c "import yt;
+print(yt.load('/mnt/yt-data/amrvac/bw_2d0000.dat').basename)"` should print `bw_2d0000.dat`.
+
+`seed-data-volume.sh` and `verify` do not create or check these copies, so a re-seeded volume
+loses them and the amrvac group goes back to `SKIPPED, datasets missing`. Check
+`ls /mnt/yt-data/amrvac` by hand. They come out in the same change as the yt PR that points the
+tests at the per-run names and bumps the group to `local_amrvac_010` (the bump is needed anyway,
+since every answer key contains the dataset filename).
+
 **Keeping it current.** The normal path is incremental. After a run, look for datasets the
 suite wanted and did not find. `requires_file` skips with a reason naming the file;
 `requires_ds` under `strict_requires` raises `FileNotFoundError` naming the path at import,
@@ -502,14 +553,6 @@ fetched what the manifest listed and removal was a decision.
 
 Known gaps as of 2026-11-03, all tests that skip:
 
-- amrvac. The tests load `amrvac/bw_2d0000.dat` and friends, the layout of the pre-2021
-  tarballs (`amrvac_*.tar.gz`, no longer on the server). Website PR 97 replaced those
-  manifest entries with nine per-run tarballs (`bw_polar_2d.tar.gz`, `kh2d.tar.gz`,
-  `riemann1d.tar.gz` and so on, about 30 MB in all) that unpack to `<stem>/output0001.dat`
-  (`mhd_jet/Jet0003.dat`), and the tests were never updated to match. The nine are in the
-  list and on the volume since 2026-11-06, so the fix is only in the yt tests: point them at
-  the per-run names and bump the group. Until then the amrvac group skips, and the amrvac
-  units-override unittests and one plot-modifications unittest error.
 - `output_00080_new_halos` (AdaptaHOP, website PR 109): its only copy was on use.yt and is
   gone.
 
