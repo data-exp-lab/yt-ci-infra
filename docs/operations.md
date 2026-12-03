@@ -572,6 +572,33 @@ sudo mount -o remount,rw /mnt/yt-data && sudo chmod -R a+rX /mnt/yt-data && sudo
 cd /opt/yt-ci-infra && sudo ./infra/seed-data-volume.sh verify infra/datasets.json
 ```
 
+### Pytest unit tests against the data volume
+
+Pytest-only tests that need data skip on GitHub's hosted runners and are excluded from the nose
+run, so nothing ran them with data until the `unit_runner` input. Dispatch with
+`unit_runner=pytest` to run pytest on the worker with `test_data_dir` pointing at the volume
+(inputs and the run table: `yt-side/README.md`). `groups=none` skips nose entirely; leave
+`groups` blank or name groups to run answer tests in the same dispatch.
+
+**Baseline.** Dispatch `main` with `groups=none`, `unit_runner=pytest`, `pytest_args` blank.
+Upstream these data-dependent tests have only ever skipped, so expect failures the first time
+they see real data; triage those before trusting pytest mode on PRs. Datasets that are not on
+the volume show as skips in the `-ra` summary (no `strict_requires` equivalent yet); compare
+that list against `infra/datasets.json`.
+
+**Single PR**, e.g. yt PR #5649 (gadget binary coordinate reads):
+
+```
+gh workflow run answer-tests --repo chrishavlin/yt --ref <branch> -f pr=5649 -f groups=none \
+  -f unit_runner=pytest -f pytest_args=yt/frontends/gadget/tests/test_binary_index.py
+```
+
+`pr` is looked up in the repo the workflow runs in, so while it lives on the fork, an upstream
+PR is tested with `-f ref=<its head SHA>` instead of `-f pr=`.
+`pytest_args` takes a directory, a file, a `file::test` node ID or `-k expr`, split on
+whitespace. The result is in the `answer-tests` commit status and in `pytest-unit.xml` in the
+uploaded artifact.
+
 ### Change the Python version the suite runs on
 
 Starting point is 3.10 because that is what the last Jenkins run used. The ceiling for the
