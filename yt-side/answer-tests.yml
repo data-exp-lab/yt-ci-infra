@@ -17,6 +17,14 @@ on:
         description: "Run the other_tests jobs (unittests and cookbook). Untick for answer groups only."
         type: boolean
         default: true
+      unit_runner:
+        description: "Unit test runner (needs unittests ticked). nose: unittests and cookbook. pytest: pytest with the test data, no cookbook. Answer groups always run under nose."
+        type: choice
+        options: [nose, pytest]
+        default: nose
+      pytest_args:
+        description: "pytest arguments when unit_runner=pytest (blank = yt). E.g. yt/frontends/gadget, path/test_x.py, path/test_x.py::test_name, -k binary"
+        required: false
       store_missing:
         description: "Keep the answers generated for groups that have no store yet (they become the baseline). Off: such groups fail."
         type: boolean
@@ -35,6 +43,8 @@ jobs:
     outputs:
       sha: ${{ steps.pin.outputs.sha }}
       groups: ${{ steps.pin.outputs.groups }}
+      unit_runner: ${{ steps.pin.outputs.unit_runner }}
+      run_nose: ${{ steps.pin.outputs.run_nose }}
     steps:
       - name: Pin the SHA to test
         id: pin
@@ -44,11 +54,28 @@ jobs:
           REF: ${{ inputs.ref }}
           ANSWER_GROUPS: ${{ inputs.groups }}
           UNITTESTS: ${{ inputs.unittests }}
+          UNIT_RUNNER: ${{ inputs.unit_runner }}
+          PYTEST_ARGS: ${{ inputs.pytest_args }}
         run: |
           groups_lc=$(echo "$ANSWER_GROUPS" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
           if [ "$groups_lc" = "none" ] && [ "$UNITTESTS" = "false" ]; then
             echo "::error::nothing to run: groups=none and unittests unticked"
             exit 1
+          fi
+          if [ -n "$PYTEST_ARGS" ] && { [ "$UNIT_RUNNER" != "pytest" ] || [ "$UNITTESTS" = "false" ]; }; then
+            echo "::error::pytest_args would be ignored: it needs unittests ticked and unit_runner=pytest"
+            exit 1
+          fi
+          run_nose=true
+          if [ "$groups_lc" = "none" ] && [ "$UNIT_RUNNER" = "pytest" ]; then
+            run_nose=false
+          fi
+          unit_desc="none"
+          if [ "$UNITTESTS" != "false" ]; then
+            unit_desc="nose"
+            if [ "$UNIT_RUNNER" = "pytest" ]; then
+              unit_desc="pytest ${PYTEST_ARGS:-yt}"
+            fi
           fi
           if [ -n "$PR" ]; then
             sha=$(gh api "repos/${{ github.repository }}/pulls/${PR}" --jq .head.sha)
@@ -58,8 +85,11 @@ jobs:
             sha="${{ github.sha }}"
           fi
           echo "testing ${sha} (pr='${PR}' ref='${REF}' groups='${ANSWER_GROUPS}' unittests='${UNITTESTS}')"
+          echo "unit tests: ${unit_desc}"
           echo "sha=${sha}" >> "$GITHUB_OUTPUT"
           echo "groups=${ANSWER_GROUPS}" >> "$GITHUB_OUTPUT"
+          echo "unit_runner=${UNIT_RUNNER}" >> "$GITHUB_OUTPUT"
+          echo "run_nose=${run_nose}" >> "$GITHUB_OUTPUT"
 
   answer-tests:
     needs: resolve
@@ -109,18 +139,36 @@ jobs:
       # YT_TEST_DATA_DIR (the dataset mount) and uv's PATH entry are exported into the runner's
       # environment by the worker's boot-runner.sh from /etc/yt-runner/env. Nothing here knows
       # where the data lives; the config-set line fails loudly on a runner that is not ours.
-      - name: Run answer tests
-        env:
-          YT_TEST_GROUPS: ${{ needs.resolve.outputs.groups }}
-          YT_STORE_MISSING: ${{ inputs.store_missing }}
-          YT_UNITTESTS: ${{ inputs.unittests }}
+      - name: Point yt at the test data
+        id: config
         run: |
           uv run --no-sync yt config set --local yt test_data_dir "${YT_TEST_DATA_DIR:?not exported by the runner}"
           uv run --no-sync yt config set --local yt supp_data_dir "${YT_TEST_DATA_DIR}/supp_data"
           rm -f ./*.xml
+
+      # In pytest mode nose runs only the answer groups (YT_UNITTESTS=false also drops the
+      # cookbook), and is skipped when groups=none leaves it nothing to run.
+      - name: Run answer tests
+        if: ${{ needs.resolve.outputs.run_nose == 'true' }}
+        env:
+          YT_TEST_GROUPS: ${{ needs.resolve.outputs.groups }}
+          YT_STORE_MISSING: ${{ inputs.store_missing }}
+          YT_UNITTESTS: ${{ inputs.unittests && needs.resolve.outputs.unit_runner != 'pytest' }}
+        run: |
           export NUM_WORKERS=$(( $(nproc) > 2 ? $(nproc) - 2 : 1 ))
           echo "NUM_WORKERS=$NUM_WORKERS groups='${YT_TEST_GROUPS}' unittests='${YT_UNITTESTS}' store_missing='${YT_STORE_MISSING}'"
           uv run --no-sync python tests/nose_runner.py
+
+      # pytest_args reaches the shell only through the environment, so it is split into words
+      # but never executed. set -f stops parametrized ids like test_x[a/b] from globbing.
+      - name: Run pytest unit tests
+        if: ${{ !cancelled() && steps.config.outcome == 'success' && inputs.unittests && needs.resolve.outputs.unit_runner == 'pytest' }}
+        env:
+          PYTEST_ARGS: ${{ inputs.pytest_args }}
+        run: |
+          set -f
+          read -ra args <<< "${PYTEST_ARGS:-yt}"
+          uv run --no-sync pytest "${args[@]}" -ra --color=yes --junitxml=pytest-unit.xml
 
       - name: Upload xunit results
         if: always()
