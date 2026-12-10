@@ -138,13 +138,63 @@ start the controller"); otherwise the loop or the idle-shelver timer shelves it 
 
 ### Rotate the GitHub token
 
-1. Mint the new token (same permissions: Administration r/w, Actions read, scoped to the repo).
-2. Edit `GITHUB_TOKEN` in `/etc/yt-controller/env`.
-3. `systemctl restart yt-controller`; check `yt-controller status` (full form under "Running the controller CLI") works.
-4. Revoke the old token on GitHub.
+The controller authenticates with a fine-grained personal access token (PAT) in `GITHUB_TOKEN`.
+Fine-grained PATs expire, so this has to be done on a cycle. Start before the token expires:
+once it does, every API call returns 401 and queued jobs sit unserved.
+
+**Who can create it.** The token must belong to a **repo admin** of `GITHUB_REPO`. A fine-grained
+PAT can never do more than its owner's role allows. The runner endpoints (list runners,
+`generate-jitconfig`) need admin, so a token from a maintainer with write access gets 403 on
+`/actions/runners`, even when it has the Administration permission and the org has approved it.
+Reading workflow runs still succeeds with such a token, so `status` gets partway before it fails.
+Check your own role with `gh api repos/yt-project/yt --jq .permissions`; you need `"admin": true`.
+
+**When does the current one expire.** GitHub emails the token's owner about a week before
+expiry. To check from the controller without printing the token:
+
+```
+sudo bash -c 'source /etc/yt-controller/env; curl -sI -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/repos/$GITHUB_REPO' | grep -i github-authentication-token-expiration
+```
+
+**Steps.**
+
+1. A repo admin creates the token at https://github.com/settings/personal-access-tokens/new:
+   - Token name: `yt-ci-jetstream-controller`.
+   - Resource owner: `yt-project`, not the admin's personal account.
+   - Expiration: the longest the org allows (at most a year). Record the date somewhere the
+     maintainers will see it, and set a reminder for a week or two before.
+   - Repository access: "Only select repositories" → `yt-project/yt`.
+   - Repository permissions: **Administration: Read and write** (registers the single-use runners),
+     **Actions: Read-only** (sees queued jobs). Metadata: read-only is added automatically. Leave
+     everything else at "No access".
+   - If the org requires approval for fine-grained tokens, an org owner approves it under org
+     Settings → Personal access tokens → Pending requests.
+2. The admin checks it before handing it over. This must print `200`; `403` means a missing
+   permission, pending approval, or an owner who is not a repo admin:
+   ```
+   curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer <TOKEN>" https://api.github.com/repos/yt-project/yt/actions/runners
+   ```
+3. The admin sends the token privately, through a password-manager share or a one-time secret link.
+   Never send it by Slack, email, or a GitHub comment.
+4. On the controller, keep the old env file for rollback, then put the new token in place:
+   ```
+   sudo cp -p /etc/yt-controller/env /etc/yt-controller/env.prev
+   sudo $EDITOR /etc/yt-controller/env          # GITHUB_TOKEN=<new>; nothing else changes
+   sudo systemctl restart yt-controller
+   ```
+   The idle-shelver timer reads the same file on each run, so it needs no restart.
+5. Run `yt-controller status` (full form under "Running the controller CLI"). It must print the
+   worker, queue and runner lines without a traceback. A 403 on `/actions/runners` means the
+   owner is not a repo admin; see "Who can create it" above. Watch `journalctl -u yt-controller -f`
+   through the next reconcile loop.
+6. The token's owner revokes the old token (their GitHub → Settings → Developer settings →
+   Fine-grained tokens), then `sudo rm /etc/yt-controller/env.prev`.
+
+Rollback, if the new token fails and the old one has not been revoked yet:
+`sudo cp -p /etc/yt-controller/env.prev /etc/yt-controller/env && sudo systemctl restart yt-controller`.
 
 Nothing on the worker changes: it never holds the token, only one-shot just-in-time (JIT)
-runner configs.
+runner configs. A runner already registered when the token changes keeps working.
 
 ### Rotate the OpenStack application credential
 

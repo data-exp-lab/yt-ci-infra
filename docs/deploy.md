@@ -301,8 +301,10 @@ should unshelve on the queued job and shelve after `GRACE_SECONDS`. That is v1.
 
 ## 7. Cut-over to `yt-project/yt`
 
-- New fine-grained PAT (or GitHub App) with resource owner `yt-project`, repository `yt` only,
-  same permissions. Org fine-grained PATs may need admin approval; a GitHub App avoids that.
+- New fine-grained PAT with resource owner `yt-project`, repository `yt` only, same permissions,
+  **created by a yt-project/yt repo admin**. A PAT is capped by its owner's role, so a maintainer
+  with write access gets 403 on the runner endpoints. Steps, expiry and renewal are in
+  `operations.md`, "Rotate the GitHub token".
 - Edit `/etc/yt-controller/env`: `GITHUB_REPO=yt-project/yt`, new token. `systemctl restart yt-controller`.
 - Open the workflow PR to yt-project/yt. `workflow_dispatch` only appears on yt-project/yt
   once the file is on `main`; until it merges, runs go through the fork.
