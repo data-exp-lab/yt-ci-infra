@@ -43,7 +43,7 @@ a machine and hand it a runner config.
 | `controller/` | m3.tiny | Python service: reconcile loop, idle shelver, runner-config endpoint. `uv`-managed. |
 | `worker/` | m3.xl | One-time provisioning and the per-boot script that mounts volumes and runs one job. |
 | `infra/` | your laptop / the worker | `openstack` CLI script to create everything; dataset list extractor; volume seeding; networking and security-group rationale. |
-| `docs/deploy.md` | | Standing it up from nothing, once per allocation. Ends with the v0 manual checklist. |
+| `docs/deploy.md` | | Standing it up from nothing, once per allocation. Ends with the first-run checklist; an appendix covers standing it up against a fork. |
 | `docs/operations.md` | | Recurring tasks: rotate credentials, rebuild the worker, force a shelve, find logs. |
 | `docs/yt-contract.md` | | What the workflow in yt-project/yt expects of the worker, and the dispatch inputs. The workflow itself lives in yt. |
 

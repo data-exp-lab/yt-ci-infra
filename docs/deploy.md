@@ -2,8 +2,10 @@
 
 Done once per allocation. Afterwards, see `operations.md`.
 
-Development happens against the fork `chrishavlin/yt`; runners register per repository, so
-`yt-project/yt` sees nothing until the cut-over step at the end.
+The runner serves `yt-project/yt` (live since 2026-12-10). Runners register per repository, so
+everything below targets that repository. To stand up a copy against a fork instead, for
+development or to rehearse a rebuild without touching upstream, follow the steps as written
+with the changes in the appendix, "Standing it up against a fork".
 
 ## 0. Prerequisites on your laptop
 
@@ -197,23 +199,22 @@ Then on the controller:
 sudo mkdir -p /etc/yt-controller
 sudo cp /opt/yt-controller/env.example /etc/yt-controller/env
 sudo chmod 600 /etc/yt-controller/env
-sudo $EDITOR /etc/yt-controller/env          # GITHUB_REPO, GITHUB_TOKEN, TOKEN_BIND=<private ip>
+sudo $EDITOR /etc/yt-controller/env          # GITHUB_REPO=yt-project/yt, GITHUB_TOKEN, TOKEN_BIND=<private ip>
 sudo -u yt-controller mkdir -p ~yt-controller/.config/openstack
 sudo cp ~/clouds.yaml ~yt-controller/.config/openstack/clouds.yaml   # application credential
 sudo chown -R yt-controller: ~yt-controller/.config; sudo chmod 600 ~yt-controller/.config/openstack/clouds.yaml
 ```
 
-GitHub credential for the fork phase: a fine-grained personal access token (PAT: a
-password-like string GitHub issues to your account for API use; "fine-grained" means it is
-limited to named repositories and permissions). Create it at GitHub → Settings → Developer
-settings → Personal access tokens → Fine-grained tokens. Resource owner `chrishavlin`, repository
-access `chrishavlin/yt` only, permissions **Administration read/write** and **Actions read**.
-Minting just-in-time (JIT) runner configs, the single-use registrations the controller hands
-the worker at boot, is what needs Administration.
+GitHub credential: a fine-grained personal access token (PAT: a password-like string GitHub
+issues to an account for API use; "fine-grained" means it is limited to named repositories and
+permissions). Resource owner `yt-project`, repository access `yt-project/yt` only, permissions
+**Administration read/write** and **Actions read**. Minting just-in-time (JIT) runner configs,
+the single-use registrations the controller hands the worker at boot, is what needs
+Administration. The token must be **created by a yt-project/yt repo admin**: a PAT is capped by
+its owner's role, so a maintainer with write access gets 403 on the runner endpoints. Creation,
+the 200 check, org approval and expiry are in `operations.md`, "Rotate the GitHub token".
 
-Smoke test before enabling anything. Actions must already be enabled on the fork (it is
-disabled on forks by default; button on the fork's Actions tab), otherwise every
-`/actions/...` endpoint returns 404 and `status` crashes:
+Smoke test before enabling anything:
 
 ```
 cd /opt/yt-controller
@@ -222,14 +223,14 @@ sudo -u yt-controller env $(sudo grep -E '^[A-Z_]+=' /etc/yt-controller/env) .ve
 
 Expect `worker: yt-worker SHELVED_OFFLOADED`, `queued: 0`, `would: none`.
 
-Install the units. If you are about to run the v0 checklist (section 6), stop after
+Install the units. If you are about to run the first-run checklist (section 6), stop after
 `daemon-reload`: both the reconciler and the idle shelver will shelve the worker under you.
-Enable them at the start of v1.
+Enable them at the end of that checklist.
 
 ```
 sudo cp systemd/*.service systemd/*.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now yt-controller.service yt-controller-idle-shelver.timer   # v1
+sudo systemctl enable --now yt-controller.service yt-controller-idle-shelver.timer   # after section 6
 journalctl -u yt-controller -f
 ```
 
@@ -245,13 +246,13 @@ GitHub only indexes workflows that exist on the repository's **default branch**,
 "Use workflow from" only branches of that repository. To try a change to the workflow, push a
 branch to yt-project/yt and dispatch from it.
 
-## 6. v0 checklist: manual dispatch, no controller loop
+## 6. First-run checklist: manual dispatch, no controller loop
 
 Validates the worker image, volume mounts, JIT handoff, ephemeral runner, the suite, and status
 reporting, with the controller only serving configs. Leave `yt-controller.service` stopped and run
 `yt-controller serve` in a tmux instead, so nothing shelves the worker under you.
 
-0. No answer stores exist yet. The first dispatch has to set `store_missing`, and every group
+0. On a fresh answers volume no stores exist yet. The first dispatch has to set `store_missing`, and every group
    is then a store run followed by a compare run (`operations.md`, "Answer stores"). Without it
    every group fails and nothing is written.
 1. On the controller, start the config endpoint in a tmux session so it outlives your ssh login:
@@ -274,13 +275,13 @@ reporting, with the controller only serving configs. Leave `yt-controller.servic
 3. Confirm the handoff. The serve window on the controller (reattach with `tmux attach -t serve`)
    logs `issued runner config`; the worker journal shows the mount line and
    `registering as ...; taking one job`. From the laptop,
-   `gh api repos/chrishavlin/yt/actions/runners` then lists one runner labelled `jetstream`,
+   `gh api repos/yt-project/yt/actions/runners` (needs a repo admin's `gh` login) then lists one runner labelled `jetstream`,
    `online`. It lists nothing until the service has registered.
-4. Dispatch. Actions tab on the fork, workflow `answer-tests`, branch dropdown set to the
-   branch carrying the workflow, `groups` input naming one small group (e.g. `local_art_004`)
-   so the first round trip takes minutes, not an hour. `pr` or `ref` pins what to check out.
-   CLI equivalent: `gh workflow run answer-tests --repo chrishavlin/yt --ref <branch> -f groups=local_art_004`,
-   then `gh run watch --repo chrishavlin/yt`.
+4. Dispatch. Actions tab on yt-project/yt, workflow `answer-tests`, "Use workflow from" `main`,
+   `groups` input naming one small group (e.g. `local_art_004`) so the first round trip takes
+   minutes, not an hour. `pr` or `ref` pins what to check out.
+   CLI equivalent: `gh workflow run answer-tests --repo yt-project/yt --ref main -f groups=local_art_004`,
+   then `gh run watch --repo yt-project/yt`.
 5. The runner goes `busy`; the job log streams; on completion the runner deregisters and
    `yt-runner.service` restarts on the worker, fetching a fresh config and waiting for the
    next job.
@@ -288,15 +289,40 @@ reporting, with the controller only serving configs. Leave `yt-controller.servic
 7. Shelve the worker again (UI or `openstack server shelve yt-worker`).
 
 Once that works end to end, start `yt-controller.service` and repeat from step 4 only: the loop
-should unshelve on the queued job and shelve after `GRACE_SECONDS`. That is v1.
+should unshelve on the queued job and shelve after `GRACE_SECONDS`. That is the normal running
+state; from here on, see `operations.md`.
 
-## 7. Cut-over to `yt-project/yt`
+## Appendix: standing it up against a fork
 
-- New fine-grained PAT with resource owner `yt-project`, repository `yt` only, same permissions,
-  **created by a yt-project/yt repo admin**. A PAT is capped by its owner's role, so a maintainer
-  with write access gets 403 on the runner endpoints. Steps, expiry and renewal are in
-  `operations.md`, "Rotate the GitHub token".
-- Edit `/etc/yt-controller/env`: `GITHUB_REPO=yt-project/yt`, new token. `systemctl restart yt-controller`.
-- Open the workflow PR to yt-project/yt. `workflow_dispatch` only appears on yt-project/yt
-  once the file is on `main`; until it merges, runs go through the fork.
-- Nothing to deregister on the fork: ephemeral runners clean up after themselves.
+This is how the runner was developed (on `chrishavlin/yt`) before it moved to yt-project/yt.
+It is still the way to try a change to the controller or worker without involving upstream. Run
+it on separate cloud resources or with the production controller stopped, since one worker
+serves one repository at a time.
+
+Changes to the steps above:
+
+- **Section 4, token.** Resource owner is your account, repository access is the fork only,
+  same two permissions. You are admin of your own fork, so the repo-admin caveat does not bite.
+  Set `GITHUB_REPO=<you>/yt`.
+- **Section 4, smoke test.** Enable Actions on the fork first (disabled on forks by default;
+  button on the fork's Actions tab). Until then every `/actions/...` endpoint returns 404 and
+  `status` crashes.
+- **Section 5, the workflow.** The fork needs `.github/workflows/answer-tests.yml`,
+  `tests/nose_runner.py` and `tests/ci_install.sh` as they are on yt-project/yt `main`; a fork
+  of current `main` already has them. GitHub only indexes workflows on the repository's
+  **default branch**, so a workflow that lives only on a feature branch does not appear in the
+  Actions tab and `gh workflow run` cannot find it. Merge it into the fork's `main`, or make the
+  feature branch the default for the duration (`gh repo edit <you>/yt --default-branch <branch>`)
+  and switch back afterwards. Once indexed, a dispatch can target any ref that carries the file.
+- **Section 6.** Replace `yt-project/yt` with the fork in the `gh api` and `gh workflow run`
+  commands, and dispatch from the fork's Actions tab.
+
+Moving from the fork to yt-project/yt (done 2026-12-10):
+
+1. A yt-project/yt repo admin creates the production token (`operations.md`, "Rotate the GitHub
+   token").
+2. The workflow PR merges into yt-project/yt. `workflow_dispatch` only appears there once the
+   file is on `main`; until then, runs go through the fork.
+3. Edit `/etc/yt-controller/env`: `GITHUB_REPO=yt-project/yt`, new token.
+   `sudo systemctl restart yt-controller`.
+4. Nothing to deregister on the fork: ephemeral runners clean up after themselves.
