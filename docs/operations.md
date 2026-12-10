@@ -16,7 +16,7 @@ For first-time setup see `deploy.md`.
 | worker logs | `journalctl -u yt-runner` |
 | datasets | `/mnt/yt-data` on the worker, volume `yt-data`, always read-only |
 | answer stores | `/mnt/yt-answers/answers` on the worker, volume `yt-answers`, always read-write; reached via the symlink `/mnt/yt-data/answers` because `nose_runner.py` hardcodes `<test_data_dir>/answers` |
-| yt-side files | `yt-side/` here; canonical copies in the yt repo |
+| yt files | yt-project/yt: `.github/workflows/answer-tests.yml`, `tests/nose_runner.py`, `tests/ci_install.sh`; what they expect of the worker is in `docs/yt-contract.md` |
 
 ## Controller
 
@@ -314,7 +314,7 @@ which GitHub restricts to users with write access, the same trust the Jenkins bo
 
 Writing a store is opt-in per dispatch: the `store_missing` input (default off; `--store-missing`
 or `YT_STORE_MISSING=true` for `nose_runner.py` by hand). What a run does with stores, per
-group (`yt-side/nose_runner.py`):
+group (yt's `tests/nose_runner.py`):
 
 - Store exists (`<answers>/<py3XX_group>/<py3XX_group>*`): compare against it. Nothing is written.
 - No store: run the group once with `--answer-store`. That pass is the only way to find out
@@ -490,7 +490,7 @@ seeding script (`deploy.md` step 2) and is the input to both `fetch` and `verify
 Two kinds of entry are not datasets. The x-ray emissivity tables (`*_emissivity_v*.h5`) go
 under `supp_data/`: yt looks for them in its `supp_data_dir` config key, not the test data
 dir, so every place that sets `test_data_dir` also sets `supp_data_dir` to
-`$YT_TEST_DATA_DIR/supp_data` (the workflow, the manual run above, `yt-side/README.md`).
+`$YT_TEST_DATA_DIR/supp_data` (the workflow, the manual run above, `docs/yt-contract.md`).
 `owls_ion_data.tar.gz` is a table yt would otherwise download into the test data dir on the
 first OWLS or EAGLE load, which the read-only mount refuses.
 
@@ -638,7 +638,7 @@ The version is wired in three places, plus one consequence on the answers volume
 | where | what |
 |-------|------|
 | `worker/provision.sh` | `uv python install 3.10` puts the interpreter on the worker. Add the new one (keep the old until its stores are retired): `sudo -u runner ~runner/.local/bin/uv python install 3.11` on the live worker, and bump the script for the next rebuild. |
-| yt: `.github/workflows/answer-tests.yml` | `PYTHON_VERSION` job env. Drives `UV_PYTHON` for `ci_install.sh` and the path of the nose patch (`.venv/lib/python3.X/site-packages/nose`). Reference copy: `yt-side/answer-tests.yml`. |
+| yt: `.github/workflows/answer-tests.yml` | `PYTHON_VERSION` job env. Drives `UV_PYTHON` for `ci_install.sh` and the path of the nose patch (`.venv/lib/python3.X/site-packages/nose`). |
 | yt: `.github/workflows/build-test.yaml` | the nose jobs pin `python-version: '3.10'`. Not required for the worker, but keep them in step so one version of nose is in use. |
 | answers volume | `nose_runner.py` prefixes every store with the interpreter version: `py310_local_art_004` becomes `py311_local_art_004`. Nothing carries over. Every group is a missing store under the new prefix. |
 

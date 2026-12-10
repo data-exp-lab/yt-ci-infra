@@ -235,24 +235,15 @@ journalctl -u yt-controller -f
 
 ## 5. The yt side
 
-Three files go into the yt repo (the fork during v0/v1): one new workflow and two edited test
-helpers. Reference copies, with an explanation of what changed and why, are in `yt-side/`:
+The workflow and its two test helpers are on yt-project/yt `main`:
+`.github/workflows/answer-tests.yml`, `tests/nose_runner.py` and `tests/ci_install.sh`. Nothing
+to install there for a rebuild. `docs/yt-contract.md` lists what they expect of the worker; the
+one setting to check here is that the workflow's `runs-on: [self-hosted, jetstream]` label
+matches `RUNNER_LABEL`.
 
-| copy here | destination in yt |
-|-----------|-------------------|
-| `yt-side/answer-tests.yml` | `.github/workflows/answer-tests.yml` (new) |
-| `yt-side/nose_runner.py` | `tests/nose_runner.py` (replace) |
-| `yt-side/ci_install.sh` | `tests/ci_install.sh` (replace) |
-
-Then enable Actions on the fork (disabled on forks by default; button on its Actions tab).
-GitHub only indexes workflows that exist on the repository's **default branch**: a workflow
-that lives only on a feature branch does not appear in the Actions tab and `gh workflow run`
-cannot find it. On the fork the least invasive fix is to make the feature branch the default
-for the duration (`gh repo edit chrishavlin/yt --default-branch <branch>`), switching back
-afterwards; merging into the fork's `main` also works. Once indexed, a dispatch can target
-any ref that carries the file.
-
-The workflow's `runs-on: [self-hosted, jetstream]` label must match `RUNNER_LABEL`.
+GitHub only indexes workflows that exist on the repository's **default branch**, and offers in
+"Use workflow from" only branches of that repository. To try a change to the workflow, push a
+branch to yt-project/yt and dispatch from it.
 
 ## 6. v0 checklist: manual dispatch, no controller loop
 
